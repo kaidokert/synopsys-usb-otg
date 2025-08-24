@@ -5,12 +5,12 @@ use crate::transition::EndpointDescriptor;
 use crate::UsbPeripheral;
 use core::cell::RefCell;
 use core::ops::{Deref, DerefMut};
-use critical_section::{CriticalSection, Mutex};
+use uncritical_section::{CriticalSection, Mutex};
 use usb_device::endpoint::{EndpointAddress, EndpointType};
 use usb_device::{Result, UsbDirection, UsbError};
 
 pub fn set_stalled(usb: UsbRegisters, address: EndpointAddress, stalled: bool) {
-    critical_section::with(|_| match address.direction() {
+    uncritical_section::with(|_| match address.direction() {
         UsbDirection::Out => {
             let ep = usb.endpoint_out(address.index() as usize);
             modify_reg!(endpoint_out, ep, DOEPCTL, STALL: stalled as u32);
@@ -224,11 +224,11 @@ impl EndpointOut {
     }
 
     pub fn read(&self, buf: &mut [u8]) -> Result<usize> {
-        critical_section::with(|cs| self.buffer.borrow_ref_mut(cs).read_packet(buf))
+        uncritical_section::with(|cs| self.buffer.borrow_ref_mut(cs).read_packet(buf))
     }
 
     pub fn buffer_state(&self) -> EndpointBufferState {
-        critical_section::with(|cs| self.buffer.borrow_ref(cs).state())
+        uncritical_section::with(|cs| self.buffer.borrow_ref(cs).state())
     }
 }
 

@@ -3,7 +3,7 @@ use crate::ral::{
 };
 use crate::transition::{EndpointConfig, EndpointDescriptor};
 use core::marker::PhantomData;
-use critical_section::{CriticalSection, Mutex};
+use uncritical_section::{CriticalSection, Mutex};
 use embedded_hal::blocking::delay::DelayMs;
 use usb_device::bus::{PollResult, UsbBusAllocator};
 use usb_device::endpoint::{EndpointAddress, EndpointType};
@@ -131,7 +131,7 @@ impl<USB: UsbPeripheral> UsbBus<USB> {
     }
 
     pub fn force_reset(&self, delay: &mut impl DelayMs<u32>) -> Result<()> {
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
             write_reg!(otg_device, regs.device(), DCTL, SDIS: 1); // Soft disconnect
             delay.delay_ms(3);
@@ -165,7 +165,7 @@ impl<USB: UsbPeripheral> UsbBus<USB> {
             panic!("ulpi_read is only supported with external ULPI PHYs");
         }
 
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             // Begin ULPI register read transaction
@@ -200,7 +200,7 @@ impl<USB: UsbPeripheral> UsbBus<USB> {
             panic!("ulpi_write is only supported with external ULPI PHYs");
         }
 
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             // Begin ULPI register write transaction
@@ -367,7 +367,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
         // Enable USB_OTG in RCC
         USB::enable();
 
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             let core_id = read_reg!(otg_global, regs.global(), CID);
@@ -517,7 +517,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
     }
 
     fn reset(&self) {
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             self.configure_all(cs);
@@ -527,7 +527,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
     }
 
     fn set_device_address(&self, addr: u8) {
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             modify_reg!(otg_device, regs.device(), DCFG, DAD: addr as u32);
@@ -584,22 +584,12 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
     }
 
     fn poll(&self) -> PollResult {
-        critical_section::with(|cs| {
+        uncritical_section::with(|cs| {
             let regs = self.regs.borrow(cs);
 
             let core_id = read_reg!(otg_global, regs.global(), CID);
 
-            let (wakeup, suspend, enum_done, reset, iep, rxflvl) = read_reg!(
-                otg_global,
-                regs.global(),
-                GINTSTS,
-                WKUPINT,
-                USBSUSP,
-                ENUMDNE,
-                USBRST,
-                IEPINT,
-                RXFLVL
-            );
+            let (wakeup, suspend, enum_done, reset, iep, rxflvl) = read_reg!( otg_global, regs.global(), GINTSTS,WKUPINT,USBSUSP, ENUMDNE,USBRST, IEPINT,RXFLVL);
 
             if reset != 0 {
                 write_reg!(otg_global, regs.global(), GINTSTS, USBRST: 1);
@@ -670,8 +660,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
 
                 // RXFLVL & IEPINT flags are read-only, there is no need to clear them
                 if rxflvl != 0 {
-                    let (epnum, data_size, status) =
-                        read_reg!(otg_global, regs.global(), GRXSTSR, EPNUM, BCNT, PKTSTS);
+                    let (epnum, data_size, status) = read_reg!(otg_global, regs.global(), GRXSTSR, EPNUM, BCNT, PKTSTS);
                     match status {
                         0x02 => {
                             // OUT received
@@ -707,9 +696,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
                             if matches!(ep.descriptor().ep_type, EndpointType::Isochronous{..}) && ep.descriptor().interval == 1 {
                                 let ep = regs.endpoint_out(epnum as usize);
                                 let odd = read_reg!(endpoint_out, ep, DOEPCTL, EONUM_DPID);
-                                modify_reg!(endpoint_out, ep, DOEPCTL,
-                                    SD0PID_SEVNFRM: odd as u32,
-                                    SODDFRM: !odd as u32);
+                                modify_reg!(endpoint_out, ep, DOEPCTL, SD0PID_SEVNFRM: odd as u32, SODDFRM: !odd as u32);
                             }
                         }
                     }
